@@ -90,30 +90,27 @@ spec:
 ## API Rule (Expose via Istio Gateway)
 
 ```yaml
-apiVersion: gateway.kyma-project.io/v1beta1
+apiVersion: gateway.kyma-project.io/v2
 kind: APIRule
 metadata:
   name: {{APP_NAME}}
 spec:
-  gateway: kyma-gateway.kyma-system.svc.cluster.local
-  host: {{APP_NAME}}.{{CLUSTER_DOMAIN}}
+  gateway: kyma-system/kyma-gateway
+  hosts:
+    - {{APP_NAME}}.{{CLUSTER_DOMAIN}}
   service:
     name: {{APP_NAME}}
     port: 80
   rules:
-    - path: /api/.*
+    - path: /api/{**}
       methods: ["GET", "POST", "PUT", "DELETE"]
-      accessStrategies:
-        - handler: jwt
-          config:
-            jwks_urls:
-              - https://{{XSUAA_DOMAIN}}/token_keys
-            trusted_issuers:
-              - https://{{XSUAA_DOMAIN}}
+      jwt:
+        authentications:
+          - issuer: https://{{XSUAA_DOMAIN}}/oauth/token
+            jwksUri: https://{{XSUAA_DOMAIN}}/token_keys
     - path: /health
       methods: ["GET"]
-      accessStrategies:
-        - handler: noop
+      noAuth: true
 ```
 
 ## BTP Service Binding (via BTP Operator)

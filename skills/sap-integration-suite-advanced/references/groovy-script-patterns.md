@@ -1,5 +1,17 @@
 # SAP Integration Suite — Groovy Script Patterns
 
+## Script Step Versions
+
+| | Step 1.x | Step 2.x |
+|---|----------|----------|
+| Groovy runtime | 2.4 | 4.0 |
+| `Message` import | `com.sap.gateway.ip.core.customdev.util.Message` | `com.sap.it.script.v2.api.Message` |
+| `XmlSlurper`, `XmlParser` | No import needed | `import groovy.xml.XmlSlurper` / `groovy.xml.XmlParser` |
+| Timestamps | `java.time` | `java.time` (do not rely on `Date.format()`) |
+| `switch` expressions | Do not compile | Supported |
+
+The scripts below are written for step 1.x. Apply the import changes above for 2.x. Each script needs the `Message` import, shown only in the first one.
+
 ## Message Processing Basics
 
 ```groovy
@@ -53,6 +65,7 @@ def Message processData(Message message) {
 ## XML Processing
 
 ```groovy
+// Step 2.x: import groovy.xml.XmlSlurper
 def Message processData(Message message) {
     def body = message.getBody(String)
     def xml = new XmlSlurper().parseText(body)
@@ -100,7 +113,7 @@ def Message processData(Message message) {
     } catch (Exception e) {
         log.error("Processing failed: ${e.message}", e)
         message.setProperty("ErrorMessage", e.message)
-        message.setProperty("ErrorTimestamp", new Date().format("yyyy-MM-dd'T'HH:mm:ss'Z'"))
+        message.setProperty("ErrorTimestamp", java.time.Instant.now().toString())
         message.setHeader("CamelHttpResponseCode", 500)
         throw e  // Re-throw to trigger error handling route
     }

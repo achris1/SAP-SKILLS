@@ -167,31 +167,41 @@ spec:
 ### Pattern 2: API Rule (External Exposure)
 
 ```yaml
-apiVersion: gateway.kyma-project.io/v1beta1
+apiVersion: gateway.kyma-project.io/v2
 kind: APIRule
 metadata:
   name: order-api
 spec:
-  host: order-api
+  hosts:
+    - order-api          # short name; the domain comes from the gateway
   service:
     name: order-service
     port: 80
   gateway: kyma-system/kyma-gateway
   rules:
-    - path: /orders.*
+    - path: /orders
       methods: ["GET", "POST"]
-      accessStrategies:
-        - handler: jwt
-          config:
-            jwks_urls:
-              - https://<subaccount>.authentication.<region>.hana.ondemand.com/token_keys
-            trusted_issuers:
-              - https://<subaccount>.authentication.<region>.hana.ondemand.com
+      jwt: &xsuaa
+        authentications:
+          - issuer: https://<subaccount>.authentication.<region>.hana.ondemand.com/oauth/token
+            jwksUri: https://<subaccount>.authentication.<region>.hana.ondemand.com/token_keys
+    - path: /orders/{**}
+      methods: ["GET", "POST"]
+      jwt: *xsuaa
     - path: /health
       methods: ["GET"]
-      accessStrategies:
-        - handler: noop
+      noAuth: true
 ```
+
+**Migrating from `v1beta1`:** That version is deleted, and its APIRules are no longer reconciled.
+
+| `v1beta1` | `v2` |
+|-----------|------|
+| `host: name` | `hosts: [name]` (exactly one entry) |
+| Regex paths (`/orders.*`) | `{*}` = one segment, `{**}` = zero or more segments (last position only) |
+| `handler: jwt` with `jwks_urls`, `trusted_issuers` | `jwt.authentications` with `issuer` and `jwksUri` (both required) |
+| `handler: noop` / `allow` / `no_auth` | `noAuth: true` |
+| Default CORS headers | None, unless you set `corsPolicy` |
 
 ### Pattern 3: Event-Driven Extension (S/4HANA Events)
 
@@ -268,6 +278,7 @@ helm upgrade --install my-extension ./my-extension \
 | Error | Message | Root Cause | Fix |
 |-------|---------|------------|-----|
 | `Function CrashLoopBackOff` | Runtime error in function code | Syntax error or missing dependency | Check logs: `kubectl logs -n default -l serverless.kyma-project.io/function-name=<name>` |
+| `APIRule` rejected | `no matches for kind "APIRule" in version "gateway.kyma-project.io/v1beta1"` | Manifest still uses the deleted version | Rewrite it as `gateway.kyma-project.io/v2` (Pattern 2) |
 | `APIRule ERROR` | `VirtualService creation failed` | Duplicate host or invalid gateway | Ensure unique host; verify gateway exists: `kubectl get gateways -n kyma-system` |
 | `ServiceBinding failed` | `Could not find service instance` | Instance not ready or wrong name | Check `kubectl get serviceinstances`; wait for `Ready` status |
 | `Subscription NATS error` | `No events received` | Wrong event type string or source | Match exact type from SAP Event Catalog; check eventing module is enabled |
@@ -286,6 +297,7 @@ helm upgrade --install my-extension ./my-extension \
 
 ## Gotchas
 
+- **APIRule v2 needs the mesh**: The exposed workload must have an Istio sidecar; label its namespace with `istio-injection=enabled`. In-cluster calls to that workload are blocked by default once the APIRule is applied
 - **Kyma module enablement**: Serverless, Eventing, API Gateway are separate modules — enable them in BTP Cockpit or via `Kyma` CR before use
 - **Function source size limit**: Inline source max ~1MB; use Git source for larger codebases
 - **Secret rotation**: BTP Service Operator does NOT auto-rotate secrets; delete and recreate ServiceBinding to refresh

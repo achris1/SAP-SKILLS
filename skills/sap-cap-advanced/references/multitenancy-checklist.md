@@ -19,11 +19,11 @@
     "requires": {
       "multitenancy": true,
       "extensibility": true,
-      "toggles": true
-    },
-    "mtx": {
-      "element-prefix": ["Z_", "z_"],
-      "namespace-blocklist": ["com.sap."]
+      "toggles": true,
+      "cds.xt.ExtensibilityService": {
+        "element-prefix": ["Z_", "z_"],
+        "namespace-blocklist": ["com.sap."]
+      }
     }
   }
 }
@@ -32,22 +32,20 @@
 ## Tenant Lifecycle Hooks
 
 ```javascript
-// srv/provisioning.js
-module.exports = (service) => {
-  service.on('UPDATE', 'tenant', async (req, next) => {
-    // Custom logic on subscription
-    const { subscribedSubdomain, subscribedTenantId } = req.data;
-    console.log(`Provisioning tenant: ${subscribedTenantId}`);
-    await next();
-    // Post-provision: seed data, apply defaults
+// mtx/sidecar/server.js
+const cds = require('@sap/cds');
+
+cds.on('served', () => {
+  const { 'cds.xt.DeploymentService': deployment } = cds.services;
+
+  deployment.after('subscribe', (_, req) => {
+    console.log(`Subscribed tenant: ${req.data.tenant}`);
   });
 
-  service.on('DELETE', 'tenant', async (req, next) => {
-    const { subscribedTenantId } = req.data;
-    console.log(`Deprovisioning tenant: ${subscribedTenantId}`);
-    await next();
+  deployment.before('unsubscribe', (req) => {
+    console.log(`Unsubscribing tenant: ${req.data.tenant}`);
   });
-};
+});
 ```
 
 ## Tenant-Aware Data Access

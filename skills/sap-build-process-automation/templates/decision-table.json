@@ -1,0 +1,47 @@
+{
+  "_comment": "SAP Build Process Automation — Decision Table Template",
+  "_description": "Planning aid: rebuild this table in the SAP Build decision editor. It is not an import format. Replace {{PLACEHOLDER}} values with your actual configuration",
+
+  "decisionName": "{{DecisionName}}",
+  "description": "Determines the approval level for {{BusinessObject}}",
+  "hitPolicy": "firstMatch",
+
+  "inputs": [
+    { "name": "amount", "type": "number", "label": "Amount" },
+    { "name": "region", "type": "string", "label": "Region" }
+  ],
+
+  "outputs": [
+    { "name": "approvalLevel", "type": "string", "label": "Approval Level" },
+    { "name": "slaHours", "type": "number", "label": "SLA (hours)" }
+  ],
+
+  "rules": [
+    {
+      "order": 1,
+      "if": { "amount": "> 50000", "region": "ANY" },
+      "then": { "approvalLevel": "Director", "slaHours": 48 }
+    },
+    {
+      "order": 2,
+      "if": { "amount": "> 10000", "region": "{{RegionCode}}" },
+      "then": { "approvalLevel": "RegionalManager", "slaHours": 24 }
+    },
+    {
+      "order": 3,
+      "if": { "amount": "> 10000", "region": "ANY" },
+      "then": { "approvalLevel": "Manager", "slaHours": 24 }
+    },
+    {
+      "order": 4,
+      "if": { "amount": "ANY", "region": "ANY" },
+      "then": { "approvalLevel": "TeamLead", "slaHours": 8 }
+    }
+  ],
+
+  "testCases": [
+    { "input": { "amount": 50001, "region": "US" }, "expected": { "approvalLevel": "Director", "slaHours": 48 } },
+    { "input": { "amount": 50000, "region": "{{RegionCode}}" }, "expected": { "approvalLevel": "RegionalManager", "slaHours": 24 } },
+    { "input": { "amount": 10000, "region": "US" }, "expected": { "approvalLevel": "TeamLead", "slaHours": 8 } }
+  ]
+}

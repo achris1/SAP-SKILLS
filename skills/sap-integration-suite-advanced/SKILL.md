@@ -154,7 +154,7 @@ def Message processData(Message message) {
         // Set error details for exception subprocess
         message.setProperty('ErrorMessage', e.message)
         message.setProperty('ErrorClass', e.class.simpleName)
-        message.setProperty('ErrorTimestamp', new Date().format("yyyy-MM-dd'T'HH:mm:ss'Z'"))
+        message.setProperty('ErrorTimestamp', java.time.Instant.now().toString())
 
         log?.setStringProperty('ProcessingStatus', 'ERROR')
         log?.setStringProperty('ErrorDetail', e.message)
@@ -176,11 +176,12 @@ def Message processData(Message message) {
     def body = new groovy.json.JsonSlurper().parseText(message.getBody(String))
 
     // Determine route based on payload
-    def routeTarget = switch(body.documentType) {
-        case 'INVOICE'     -> 'InvoiceEndpoint'
-        case 'CREDIT_MEMO' -> 'CreditMemoEndpoint'
-        case 'PO'          -> 'PurchaseOrderEndpoint'
-        default            -> 'DefaultEndpoint'
+    def routeTarget
+    switch (body.documentType) {
+        case 'INVOICE':     routeTarget = 'InvoiceEndpoint'; break
+        case 'CREDIT_MEMO': routeTarget = 'CreditMemoEndpoint'; break
+        case 'PO':          routeTarget = 'PurchaseOrderEndpoint'; break
+        default:            routeTarget = 'DefaultEndpoint'
     }
 
     // Set routing header for Router step
@@ -346,7 +347,8 @@ Trading Partner Setup:
 ## Gotchas
 
 - **Groovy sandbox**: Integration Suite Groovy runs in a restricted sandbox — no file I/O, no network calls (use adapters)
-- **Groovy version**: Integration Suite uses Groovy 2.4.x (not 4.x); avoid newer syntax
+- **Groovy version depends on the script step**: Step 1.x runs Groovy 2.4 and step 2.x runs Groovy 4. The scripts in this skill are written for 1.x and avoid syntax that 2.4 rejects, such as `switch` expressions
+- **Upgrading a script to step 2.x**: Import `com.sap.it.script.v2.api.Message` instead of `com.sap.gateway.ip.core.customdev.util.Message`, import `groovy.xml.XmlSlurper` explicitly, and use `java.time` instead of `Date.format()`. Test first; you can go back to the older step version
 - **iFlow versioning**: Each deploy creates a new version; rollback by redeploying older version
 - **Edge Cell updates**: Edge runtime must be kept within 2 versions of cloud; auto-update recommended
 - **API proxy vs. iFlow**: API Management proxies are for facade/security; iFlows for transformation/routing

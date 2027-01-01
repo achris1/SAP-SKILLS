@@ -28,7 +28,7 @@ metadata:
 
 | Scenario | Tool | Artifact |
 |----------|------|----------|
-| BTP CAP application | SAP Business Application Studio | `.hdbcds`, `.hdbprocedure` in `db/src/` |
+| BTP CAP application | SAP Business Application Studio | CDS entities in `db/` (deployed as `.hdbtable`/`.hdbview`); native `.hdbprocedure` in `db/src/` |
 | Native HANA development | SAP HANA Database Explorer | HDI container objects |
 | Data warehouse / analytics | SAP HANA Cloud Central | Calculation views, flowgraphs |
 | Data tiering | HANA Cloud Central | Data Lake / Native Storage Extension |
@@ -55,7 +55,7 @@ END;
 
 ### HDI Containers (HANA Deployment Infrastructure)
 - **Schema-less development**: Objects reference each other by name, HDI assigns runtime schema
-- **Build plugins**: Each artifact type (`.hdbcds`, `.hdbprocedure`, `.hdbtable`) has a build plugin
+- **Build plugins**: Each artifact type (`.hdbtable`, `.hdbview`, `.hdbprocedure`) has a build plugin
 - **Container groups**: Isolate tenants; cross-container access via synonyms + `.hdbgrants`
 - **Undeploy whitelist**: `undeploy.json` controls what can be removed on redeploy
 
@@ -248,6 +248,7 @@ Key design principles:
 
 ## Gotchas
 
+- **No `.hdbcds`**: HANA CDS is not available on HANA Cloud, and CAP 10 can no longer generate it; use `.hdbtable` and `.hdbview`
 - **HDI deploy order**: Dependencies must be resolved; circular references between `.hdbsynonym` and `.hdbview` will fail — use `.hdbsynonymconfig` for external schemas
 - **CURRENT_SCHEMA vs container schema**: In HDI, never hard-code schema names; use synonyms
 - **Session variables**: `SET 'variable' = 'value'` does NOT persist across connections in cloud
