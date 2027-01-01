@@ -16,6 +16,7 @@ metadata:
 # SAP Security & Authorization
 
 ## Related Skills
+- `sap-btp-app-security` — App sign-in with IAS, authorization with AMS, and migration from XSUAA
 - `sap-s4hana-extensibility` — Extension authorization patterns
 - `sap-build-process-automation` — Approval workflow design
 - `sap-rap-comprehensive` — RAP authorization (global/instance)
@@ -247,7 +248,7 @@ Key transactions: IRM_CUST, IRMPOL, ILM_DESTRUCTION, SARA
 - **SAP_ALL is not a role**: SAP_ALL is a profile that grants all authorizations — never assign it to dialog users; use only for emergency/firefighter with full logging
 - **SU53 timing**: SU53 shows the LAST failed authorization check only — if multiple checks fail, you may see a misleading result; run a full trace via ST01 instead
 - **Derived roles and org levels**: Org-level values in derived roles override master role values completely — no merge; plan org structure before role design
-- **XSUAA vs. IAS**: XSUAA handles application-level auth on BTP; IAS handles identity/SSO — they complement, don't replace each other
+- **XSUAA vs. IAS**: XSUAA handles application-level auth in existing BTP apps, often with IAS as identity provider. For new apps SAP prefers IAS sign-in, with AMS for authorization — see `sap-btp-app-security`
 - **Role transport**: Roles transported via SCC1/STMS carry authorizations but NOT user assignments — reassign users in target system
 - **SoD is continuous**: SoD analysis is not one-time; new role assignments can introduce conflicts — schedule periodic GRC Access Risk Analysis
 - **PFCG generated profiles**: After changing a role in PFCG, you MUST generate the profile AND assign it to users for changes to take effect

@@ -1,0 +1,92 @@
+# CAP Node.js with IAS and AMS on Cloud Foundry (generated with cds-dk 10.2.2)
+# Keep xsuaa-cross-consumption only if the app needs XSUAA tokens for other services or migration.
+_schema-version: 3.3.0
+ID: {{APP_NAME}}
+version: 1.0.0
+description: "{{APP_DESCRIPTION}}"
+parameters:
+  enable-parallel-deployments: true
+build-parameters:
+  before-all:
+    - builder: custom
+      commands:
+        - npm ci
+        - npx cds build --production
+modules:
+  - name: {{APP_NAME}}-srv
+    type: nodejs
+    path: gen/srv
+    parameters:
+      instances: 1
+      buildpack: nodejs_buildpack
+      routes:
+        - route: "${default-url}"
+        - route: "${default-host}.cert.${default-domain}"
+    build-parameters:
+      builder: npm-ci
+    provides:
+      - name: srv-api # required by consumers of CAP services (e.g. approuter)
+        properties:
+          srv-url: ${default-url}
+          srv-cert-url: '${protocol}://${default-host}.cert.${default-domain}'
+    requires:
+      - name: {{APP_NAME}}-ias
+        parameters:
+          config:
+            credential-type: X509_GENERATED
+            app-identifier: srv
+      - name: {{APP_NAME}}-db
+    deployed-after:
+      - {{APP_NAME}}-ams-policies-deployer
+    properties:
+      AMS_DCL_ROOT: ams/dcl
+
+  - name: {{APP_NAME}}-ams-policies-deployer
+    type: javascript.nodejs
+    path: gen/policies
+    parameters:
+      buildpack: nodejs_buildpack
+      no-route: true
+      no-start: true
+      tasks:
+        - name: deploy-dcl
+          command: npm start
+          memory: 512M
+    requires:
+      - name: {{APP_NAME}}-ias
+        parameters:
+          config:
+            credential-type: X509_GENERATED
+            app-identifier: ams-policy-deployer
+
+  - name: {{APP_NAME}}-db-deployer
+    type: hdb
+    path: gen/db
+    parameters:
+      buildpack: nodejs_buildpack
+    requires:
+      - name: {{APP_NAME}}-db
+
+resources:
+  - name: {{APP_NAME}}-ias
+    type: org.cloudfoundry.managed-service
+    parameters:
+      service: identity
+      service-name: {{APP_NAME}}-ias
+      service-plan: application
+      config:
+        provided-apis:
+          - name: {{APP_NAME}}-ias-api
+            description: API exposed by the application
+        display-name: {{APP_NAME}}
+        oauth2-configuration:
+          token-policy:
+            access-token-format: "jwt"
+        authorization:
+          enabled: true
+        xsuaa-cross-consumption: true
+  - name: {{APP_NAME}}-db
+    type: com.sap.xs.hdi-container
+    parameters:
+      service: hana
+      service-plan: hdi-shared
