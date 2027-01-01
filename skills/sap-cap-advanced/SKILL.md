@@ -26,18 +26,20 @@ metadata:
 
 ```bash
 # Create CAP project with advanced features
-cds init my-project --add hana,xsuaa,multitenancy,approuter,helm
+cds init my-project --add hana,xsuaa,multitenancy,approuter,kyma
 
 # Add individual features
 cds add hana           # HANA Cloud persistence
 cds add xsuaa          # Authentication
 cds add multitenancy   # SaaS multitenancy
 cds add extensibility  # Tenant extensions
-cds add helm           # Kyma/K8s deployment
-cds add mtx            # MTX sidecar for tenant management
+cds add kyma           # Kyma/K8s deployment (replaces `cds add helm`)
+cds add mtx            # multitenancy + toggles + extensibility
 cds add messaging      # Event Mesh integration
 cds add toggles        # Feature toggles
 ```
+
+**Version baseline:** CAP 10 (June 2026) needs Node.js 22 (`@sap/cds` 10.2 needs 22.12 or later). CAP Java 5 needs JDK 21.
 
 ## Core Concepts
 
@@ -65,8 +67,8 @@ cds add toggles        # Feature toggles
 ### CAP Deployment Targets
 | Target | Command | Artifacts |
 |--------|---------|-----------|
-| Cloud Foundry | `cds build --for cf` | `mta.yaml` → `cf deploy` |
-| Kyma/K8s | `cds build --for kyma` | Helm chart → `helm upgrade` |
+| Cloud Foundry | `cds add mta`, then `cds up` | `mta.yaml` + `gen/` → MTA archive |
+| Kyma/K8s | `cds add kyma`, then `cds up --to k8s` | `chart/` + `gen/chart/` → Helm release |
 | Hybrid (local+cloud DB) | `cds bind` + `cds watch` | Local app + remote HANA |
 
 ### CDS Advanced Modeling Features
@@ -92,62 +94,43 @@ cds add toggles        # Feature toggles
       "multitenancy": true,
       "extensibility": true,
       "toggles": true,
+      "cds.xt.ExtensibilityService": {
+        "element-prefix": ["Z_", "z_"],
+        "namespace-blocklist": ["com.sap.", "sap."],
+        "extension-allowlist": [
+          { "for": ["my.bookshop.Books"], "new-fields": 5 },
+          { "for": ["my.bookshop.Authors"], "new-fields": 3 }
+        ]
+      },
       "[production]": {
         "db": { "kind": "hana", "deploy-format": "hdbtable" },
         "auth": { "kind": "xsuaa" }
       }
-    },
-    "mtx": {
-      "element-prefix": ["Z_", "z_"],
-      "namespace-blocklist": ["com.sap.", "sap."],
-      "extension-allowlist": [
-        { "for": ["my.bookshop.Books"], "new-fields": 5 },
-        { "for": ["my.bookshop.Authors"], "new-fields": 3 }
-      ]
     }
   }
 }
 ```
 
 ```javascript
-// srv/tenant-provisioning.js — Custom tenant lifecycle
+// mtx/sidecar/server.js — custom tenant lifecycle handlers
 const cds = require('@sap/cds');
 
-module.exports = class TenantProvisioning extends cds.ApplicationService {
-  async init() {
-    this.on('CREATE', 'tenant', async (req, next) => {
-      const { subscribedTenantId, subscribedSubdomain } = req.data;
-      console.log(`Provisioning tenant: ${subscribedTenantId}`);
+cds.on('served', () => {
+  const { 'cds.xt.DeploymentService': deployment } = cds.services;
 
-      // Standard HDI container creation
-      await next();
+  deployment.after('subscribe', (_, req) => {
+    // The tenant's HDI container exists at this point
+    console.log(`Subscribed tenant: ${req.data.tenant}`);
+  });
 
-      // Custom post-provisioning (seed data, config)
-      await this.seedTenantData(subscribedTenantId);
-    });
-
-    this.on('DELETE', 'tenant', async (req, next) => {
-      const { subscribedTenantId } = req.data;
-      console.log(`Deprovisioning tenant: ${subscribedTenantId}`);
-
-      // Custom cleanup before HDI container deletion
-      await this.archiveTenantData(subscribedTenantId);
-      await next();
-    });
-
-    await super.init();
-  }
-
-  async seedTenantData(tenantId) {
-    const db = await cds.connect.to('db');
-    const { Configurations } = db.entities('my.app');
-    await db.run(INSERT.into(Configurations).entries([
-      { key: 'CURRENCY', value: 'EUR' },
-      { key: 'LANGUAGE', value: 'EN' }
-    ]));
-  }
-};
+  deployment.before('unsubscribe', (req) => {
+    // Archive or export tenant data before the HDI container is deleted
+    console.log(`Unsubscribing tenant: ${req.data.tenant}`);
+  });
+});
 ```
+
+Ship default data as CSV files in `db/data/`; they are deployed to every tenant.
 
 ### Pattern 2: CAP + Kyma Helm Deployment
 
@@ -190,13 +173,13 @@ html5-apps-deployer:
 ```
 
 ```bash
-# Build and deploy to Kyma
-cds build --for kyma
-docker build -t my-registry.io/my-app-srv:latest -f gen/srv/Dockerfile .
-docker push my-registry.io/my-app-srv:latest
-helm upgrade --install my-app ./chart \
-  --namespace my-namespace \
-  --set-file xsuaa.jsonParameters=xs-security.json
+# Generate chart/ and containerize.yaml, then build images and deploy
+cds add kyma
+cds up --to k8s --namespace my-namespace
+
+# Or deploy by hand, once the images are in your registry
+cds build --production   # renders the full chart to gen/chart
+helm upgrade --install my-app ./gen/chart --namespace my-namespace --wait
 ```
 
 ### Pattern 3: Remote Service Integration (Mashup)
@@ -358,25 +341,42 @@ END;
 
 ### Pattern 6: CAP Feature Toggles
 
-```javascript
-// srv/feature-service.js
-const cds = require('@sap/cds');
-const toggles = require('@sap/cds-mtx/toggles');
+```json
+// package.json — also needs the @sap/cds-mtxs dependency (`cds add toggles`)
+{ "cds": { "requires": { "toggles": true } } }
+```
 
-module.exports = class FeatureService extends cds.ApplicationService {
+Each feature is a folder below `fts/` whose name is the toggle, such as `fts/new-pricing/schema.cds`.
+
+```javascript
+// srv/order-service.js
+const cds = require('@sap/cds');
+
+module.exports = class OrderService extends cds.ApplicationService {
   async init() {
     this.before('CREATE', 'Orders', async (req) => {
-      // Check if new pricing engine is enabled for this tenant
-      if (await toggles.isEnabled('new-pricing-engine', req.tenant)) {
-        req.data.price = await this.calculateNewPrice(req.data);
-      } else {
-        req.data.price = await this.calculateLegacyPrice(req.data);
-      }
+      const enabled = 'new-pricing' in cds.context.features;
+      req.data.price = enabled
+        ? await this.calculateNewPrice(req.data)
+        : await this.calculateLegacyPrice(req.data);
     });
 
     await super.init();
   }
 };
+```
+
+```javascript
+// server.js — Node.js has no built-in toggle provider for production, so set features per request
+const cds = require('@sap/cds');
+
+// Replace with a lookup in your toggle store
+const featuresFor = (req) => process.env.ENABLED_FEATURES ?? '';
+
+cds.middlewares.add((req, res, next) => {
+  req.features = featuresFor(req);   // array, comma-separated string, or object
+  next();
+}, { before: 'ctx_model' });
 ```
 
 ## Error Catalog
@@ -423,8 +423,8 @@ bash scripts/validate-cap-project.sh .
 - **Kyma vs CF bindings**: Kyma uses service bindings as Kubernetes secrets; CF uses VCAP_SERVICES
 - **Remote service quotas**: BTP destination connections have concurrency limits; implement circuit breaker
 - **Schema evolution**: HDI doesn't support all schema changes (e.g., narrowing column types); plan migrations
-- **cds build output**: `--for cf` generates `mta.yaml`; `--for kyma` generates Helm chart — different structures
-- **Feature toggles**: Require `@sap/cds-mtx` package and MTX sidecar; not available in single-tenant mode
+- **cds build targets**: `--for` takes build tasks (`hana`, `nodejs`, `java`, `mtx-sidecar`), not platforms; `mta.yaml` comes from `cds add mta` and the Helm chart from `cds add kyma`
+- **Feature toggles**: Require `@sap/cds-mtxs`; the old `@sap/cds-mtx` package is no longer supported. Every feature is deployed to every tenant database, so toggles only switch behavior at runtime
 
 ## MCP Server Integration
 

@@ -2,7 +2,7 @@
 name: sap-business-ai-joule
 description: >
   SAP Business AI and Joule copilot development skill. Use when integrating SAP AI Core,
-  building GenAI Hub scenarios (GPT-4/Claude/Llama), extending Joule, using HANA Cloud
+  building GenAI Hub scenarios (GPT/Claude/Gemini), extending Joule, using HANA Cloud
   vector engine for RAG, or working with Document Information Extraction. If the user
   mentions Joule, SAP AI Core, GenAI Hub, AI Foundation, or RAG with SAP data, use this skill.
 license: MIT
@@ -42,9 +42,8 @@ from gen_ai_hub.proxy.langchain import ChatOpenAI
 proxy_client = get_proxy_client('gen-ai-hub')
 
 llm = ChatOpenAI(
-    proxy_model_name='gpt-4o',
-    proxy_client=proxy_client,
-    temperature=0.0
+    proxy_model_name='gpt-5',
+    proxy_client=proxy_client
 )
 
 response = llm.invoke("Summarize SAP S/4HANA extensibility options")
@@ -80,33 +79,41 @@ print(response.content)
 
 ## Common Patterns
 
-### Pattern 1: Orchestration Service — Templating + Grounding + Filtering
+### Pattern 1: Orchestration Service v2 — Templating
+
+Requires `pip install sap-ai-sdk-gen`. Its predecessor, `generative-ai-hub-sdk`, is deprecated.
 
 ```python
-from gen_ai_hub.orchestration.models.message import SystemMessage, UserMessage
-from gen_ai_hub.orchestration.models.template import Template, TemplateValue
-from gen_ai_hub.orchestration.models.llm import LLM
-from gen_ai_hub.orchestration import OrchestrationClient
+from gen_ai_hub.orchestration_v2.models.config import ModuleConfig, OrchestrationConfig
+from gen_ai_hub.orchestration_v2.models.llm_model_details import LLMModelDetails
+from gen_ai_hub.orchestration_v2.models.message import SystemMessage, UserMessage
+from gen_ai_hub.orchestration_v2.models.template import PromptTemplatingModuleConfig, Template
+from gen_ai_hub.orchestration_v2.service import OrchestrationService
 
-llm = LLM(name="gpt-4o", version="latest", parameters={"max_tokens": 1000, "temperature": 0.2})
+llm = LLMModelDetails(
+    name="anthropic--claude-4.6-sonnet",
+    params={"max_tokens": 1000, "temperature": 0.2}
+)
 
 template = Template(
-    messages=[
-        SystemMessage("You are an SAP expert assistant. Answer based on the provided context only."),
-        UserMessage("Context: {{?context}}\n\nQuestion: {{?question}}")
+    template=[
+        SystemMessage(content="You are an SAP expert assistant. Answer based on the provided context only."),
+        UserMessage(content="Context: {{?context}}\n\nQuestion: {{?question}}")
     ],
-    defaults=[TemplateValue(name="context", value="No context provided")]
+    defaults={"context": "No context provided"}
 )
 
-client = OrchestrationClient(llm=llm, template=template)
+prompt_templating = PromptTemplatingModuleConfig(prompt=template, model=llm)
+config = OrchestrationConfig(modules=ModuleConfig(prompt_templating=prompt_templating))
 
-response = client.run(
-    template_values=[
-        TemplateValue(name="context", value="S/4HANA supports tier-1 (key user) and tier-2 (developer) extensibility..."),
-        TemplateValue(name="question", value="What extensibility tiers does S/4HANA support?")
-    ]
+service = OrchestrationService(config=config)
+response = service.run(
+    placeholder_values={
+        "context": "S/4HANA supports key user, developer and side-by-side extensibility...",
+        "question": "Which extensibility options does S/4HANA support?"
+    }
 )
-print(response.content)
+print(response.final_result.choices[0].message.content)
 ```
 
 ### Pattern 2: RAG with HANA Cloud Vector Engine
@@ -117,7 +124,7 @@ from gen_ai_hub.proxy.langchain import OpenAIEmbeddings, ChatOpenAI
 from hdbcli import dbapi
 
 proxy_client = get_proxy_client('gen-ai-hub')
-embeddings = OpenAIEmbeddings(proxy_model_name='text-embedding-ada-002', proxy_client=proxy_client)
+embeddings = OpenAIEmbeddings(proxy_model_name='text-embedding-3-small', proxy_client=proxy_client)
 
 # 1. Embed the query
 query = "How do I create a custom CDS view extension?"
@@ -135,7 +142,7 @@ cursor.execute("""
 chunks = [row[0] for row in cursor.fetchall()]
 
 # 3. Generate answer with context
-llm = ChatOpenAI(proxy_model_name='gpt-4o', proxy_client=proxy_client, temperature=0.0)
+llm = ChatOpenAI(proxy_model_name='gpt-5', proxy_client=proxy_client)
 context = "\n---\n".join(chunks)
 response = llm.invoke(f"Context:\n{context}\n\nQuestion: {query}\n\nAnswer based on context only:")
 print(response.content)
@@ -143,65 +150,104 @@ print(response.content)
 
 ### Pattern 3: Content Filtering Configuration
 
+Reuses `prompt_templating` from Pattern 1.
+
 ```python
-from gen_ai_hub.orchestration.models.content_filter import ContentFilter, AzureFilterThreshold
-
-input_filter = ContentFilter(
-    provider="azure",
-    hate=AzureFilterThreshold.ALLOW_SAFE,
-    self_harm=AzureFilterThreshold.ALLOW_SAFE,
-    sexual=AzureFilterThreshold.ALLOW_SAFE,
-    violence=AzureFilterThreshold.ALLOW_SAFE
+from gen_ai_hub.orchestration_v2.models.azure_content_filter import (
+    AzureContentSafetyInput, AzureContentSafetyOutput, AzureThreshold
+)
+from gen_ai_hub.orchestration_v2.models.content_filter import (
+    AzureContentSafetyInputFilterConfig, AzureContentSafetyOutputFilterConfig
+)
+from gen_ai_hub.orchestration_v2.models.content_filtering import (
+    FilteringModuleConfig, InputFiltering, OutputFiltering
 )
 
-output_filter = ContentFilter(
-    provider="azure",
-    hate=AzureFilterThreshold.ALLOW_SAFE,
-    self_harm=AzureFilterThreshold.ALLOW_SAFE,
-    sexual=AzureFilterThreshold.ALLOW_SAFE,
-    violence=AzureFilterThreshold.ALLOW_SAFE_LOW
-)
+input_filter = AzureContentSafetyInputFilterConfig(config=AzureContentSafetyInput(
+    hate=AzureThreshold.ALLOW_SAFE,
+    self_harm=AzureThreshold.ALLOW_SAFE,
+    sexual=AzureThreshold.ALLOW_SAFE,
+    violence=AzureThreshold.ALLOW_SAFE,
+    prompt_shield=True
+))
 
-client = OrchestrationClient(
-    llm=llm,
-    template=template,
-    input_filter=input_filter,
-    output_filter=output_filter
-)
+output_filter = AzureContentSafetyOutputFilterConfig(config=AzureContentSafetyOutput(
+    hate=AzureThreshold.ALLOW_SAFE,
+    self_harm=AzureThreshold.ALLOW_SAFE,
+    sexual=AzureThreshold.ALLOW_SAFE,
+    violence=AzureThreshold.ALLOW_SAFE_LOW
+))
+
+config = OrchestrationConfig(modules=ModuleConfig(
+    prompt_templating=prompt_templating,
+    filtering=FilteringModuleConfig(
+        input=InputFiltering(filters=[input_filter]),
+        output=OutputFiltering(filters=[output_filter])
+    )
+))
 ```
 
-### Pattern 4: CAP Plugin for AI (Node.js)
+### Pattern 4: RAG in CAP (Node.js)
+
+Uses `cap-llm-plugin` for the HANA similarity search and `@sap-ai-sdk/orchestration` for the model calls.
 
 ```javascript
-// package.json — add cap-llm-plugin
-// "dependencies": { "@cap-js/hana": "^1", "cap-llm-plugin": "^1" }
+// npm add cap-llm-plugin @sap-ai-sdk/orchestration
 
 // srv/ai-service.js
 const cds = require('@sap/cds');
 
 module.exports = class AIService extends cds.ApplicationService {
   async init() {
+    const { OrchestrationClient, OrchestrationEmbeddingClient } =
+      await import('@sap-ai-sdk/orchestration');
+
+    const embedder = new OrchestrationEmbeddingClient({
+      embeddings: { model: { name: 'text-embedding-3-small' } }
+    });
+    const chat = new OrchestrationClient({
+      promptTemplating: {
+        model: { name: 'anthropic--claude-4.6-sonnet', params: { max_tokens: 1000 } },
+        prompt: {
+          template: [
+            { role: 'system', content: 'Answer only from this context: {{?context}}' },
+            { role: 'user', content: '{{?question}}' }
+          ]
+        }
+      }
+    });
+
     this.on('askQuestion', async (req) => {
       const { question } = req.data;
-      const vectorPlugin = await cds.connect.to('cap-llm-plugin');
+      const plugin = await cds.connect.to('cap-llm-plugin');
 
-      // RAG: retrieve + generate
-      const response = await vectorPlugin.getRagResponse(
-        question,
-        'KNOWLEDGE_BASE',  // HANA table with embeddings
-        'EMBEDDING',        // vector column
-        'CONTENT',          // text column
-        'text-embedding-ada-002',
-        'gpt-4o',
-        5  // top-k
+      const embedded = await embedder.embed({ input: question, type: 'query' });
+      const [{ embedding }] = embedded.getEmbeddings();
+
+      const matches = await plugin.similaritySearch(
+        'KNOWLEDGE_BASE',     // HANA table with embeddings
+        'EMBEDDING',          // vector column
+        'CONTENT',            // text column
+        embedding,
+        'COSINE_SIMILARITY',
+        5                     // top-k
       );
 
-      return { answer: response };
+      const response = await chat.chatCompletion({
+        placeholderValues: {
+          context: matches.map((m) => m.PAGE_CONTENT).join('\n---\n'),
+          question
+        }
+      });
+      return { answer: response.getContent() };
     });
+
     await super.init();
   }
 };
 ```
+
+**Avoid the plugin's `getRagResponse()`:** It is kept only for backward compatibility. Its successor `getRagResponseWithConfig()` in version 1.5.1 accepts chat models only up to GPT-4o, Claude 3.5 Sonnet and Gemini 1.0 Pro.
 
 ### Pattern 5: Joule Custom Skill Definition
 
@@ -248,12 +294,14 @@ module.exports = class AIService extends cds.ApplicationService {
 3. **HNSW index** — Create for vector columns with >10K rows: `CREATE HNSW VECTOR INDEX ON "TABLE"("COL")`
 4. **Chunk size** — 512-1024 tokens per chunk for RAG; too small loses context, too large dilutes relevance
 5. **Streaming** — Use streaming responses for chat UIs to reduce perceived latency
-6. **Model selection** — Use smaller models (GPT-4o-mini, Claude Haiku) for classification/extraction; larger for reasoning
+6. **Model selection** — Use smaller models (GPT-5 mini, Claude Haiku) for classification/extraction; larger for reasoning
 7. **Prompt caching** — Orchestration service caches prompt templates; reuse templates with variable substitution
 8. **Connection pooling** — Reuse AI Core proxy client instances; don't create per request
 
 ## Gotchas
 
+- **Orchestration v1 is retired**: SAP announced its decommissioning for October 2026 (SAP Note 3634540). Import from `gen_ai_hub.orchestration_v2`, not `gen_ai_hub.orchestration`
+- **Models retire often**: Keep model names in configuration, and list what your tenant offers in AI Launchpad or with `listModels()` from `@sap-ai-sdk/ai-api`
 - **Resource group isolation**: Models deployed in one resource group are NOT accessible from another
 - **Token limits**: Orchestration service has max token limits per model; check `max_tokens` in deployment config
 - **Embedding model consistency**: If you change embedding model, you MUST re-embed all existing documents

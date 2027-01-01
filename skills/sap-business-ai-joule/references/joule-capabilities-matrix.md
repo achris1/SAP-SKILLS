@@ -33,27 +33,29 @@ from gen_ai_hub.proxy.native.openai import OpenAI
 client = OpenAI()
 
 response = client.chat.completions.create(
-    model_name="gpt-4",  # or anthropic--claude-3-opus, meta--llama3-70b
+    model_name="gpt-5",
     messages=[
         {"role": "system", "content": "You are an SAP expert assistant."},
         {"role": "user", "content": "Explain the ACDOCA table structure"}
     ],
-    max_tokens=1000,
-    temperature=0.3
+    max_completion_tokens=1000
 )
 print(response.choices[0].message.content)
 ```
 
 ## Supported LLMs in AI Core (GenAI Hub)
 
+Models named in SAP Cloud SDK for AI (`@sap-ai-sdk/core` 2.19.2, December 2026). This is a selection, and availability differs by region. Check AI Launchpad or `listModels()` before you choose one.
+
 | Provider | Models | Use Case |
 |----------|--------|----------|
-| OpenAI | GPT-4, GPT-4 Turbo | Complex reasoning, code generation |
-| Anthropic | Claude 3 Opus/Sonnet | Analysis, long documents |
-| Meta | Llama 3 70B/8B | Cost-effective tasks |
-| Mistral | Mistral Large/Small | European data residency |
-| Google | Gemini Pro | Multimodal analysis |
-| AWS | Amazon Titan | Embeddings, basic generation |
+| OpenAI | `gpt-5`, `gpt-5-mini`, `gpt-5.5` | Reasoning, code generation |
+| Anthropic | `anthropic--claude-4.8-opus`, `anthropic--claude-4.6-sonnet`, `anthropic--claude-4.5-haiku` | Analysis, long documents |
+| Google | `gemini-3.5-flash`, `gemini-3.1-flash-lite` | Multimodal analysis |
+| Mistral | `mistralai--mistral-medium`, `mistralai--mistral-small` | General tasks |
+| Amazon | `amazon--nova-pro`, `amazon--nova-lite` | Cost-effective tasks |
+| SAP | `sap-abap-1` | ABAP code |
+| Embeddings | `text-embedding-3-small`, `text-embedding-3-large`, `gemini-embedding` | RAG, semantic search |
 
 ## Document Information Extraction
 
@@ -92,7 +94,7 @@ client = OpenAI()
 # Generate embeddings for SAP docs
 embedding = client.embeddings.create(
     input="How to create a purchase order in S/4HANA",
-    model_name="text-embedding-ada-002"
+    model_name="text-embedding-3-small"
 )
 vector = embedding.data[0].embedding  # Store in HANA Cloud Vector Engine
 
