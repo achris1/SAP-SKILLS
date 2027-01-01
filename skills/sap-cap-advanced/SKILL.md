@@ -17,6 +17,7 @@ metadata:
 ## Related Skills
 - `sap-hana-cloud` — HANA Cloud as CAP persistence layer
 - `sap-kyma-runtime` — Deploying CAP on Kyma/Kubernetes
+- `sap-btp-app-security` — IAS sign-in, AMS policies, and migration from XSUAA
 - `sap-security-authorization` — XSUAA/IAS integration with CAP
 - `sap-event-mesh` — CAP messaging with Event Mesh
 
